@@ -1,0 +1,48 @@
+name: gimp-mcp
+
+services:
+  gimp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gimp-mcp:local
+    container_name: gimp-mcp
+    environment:
+      GIMP_MCP_PORT: "9876"
+    ports:
+      # bridge port (only needed if the MCP server runs outside this compose file)
+      - "9876:9876"
+    volumes:
+      # Drop images you want GIMP to process here (absolute paths inside the
+      # container must match; the workspace is shared with the mcp service).
+      - ./workspace:/workspace
+      # GIMP config cache (fonts, brushes, recent files, ...). Optional but
+      # speeds up restarts.
+      - gimp-config:/config
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket,sys; s=socket.create_connection(('127.0.0.1',9876),3); s.close()\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  mcp:
+    image: gimp-mcp:local
+    container_name: gimp-mcp-mcp
+    # Reuse the same image; override the command to run only the MCP server.
+    entrypoint: ["python3", "/opt/gimp-mcp/gimp_mcp_server.py"]
+    environment:
+      GIMP_MCP_HOST: "gimp"       # compose service name of the GIMP container
+      GIMP_MCP_PORT: "9876"
+      GIMP_MCP_TRANSPORT: "stdio" # stdio for local MCP clients; see README for HTTP
+    depends_on:
+      gimp:
+        condition: service_healthy
+    volumes:
+      - ./workspace:/workspace    # same shared workspace as gimp
+    stdin_open: true              # required for stdio MCP transport
+    restart: unless-stopped
+
+volumes:
+  gimp-config:
